@@ -53,15 +53,22 @@ func ArrayIntersect[T comparable](target []T, destination []T) (intersect []T, r
 
 // AppendUnique append unique value to array
 func AppendUnique[T comparable](slice []T, values ...T) []T {
-	for _, v := range values {
-		var exists bool
-		for _, s := range slice {
-			if s == v {
-				exists = true
-				break
+	uniqueMap := make(map[T]struct{}, len(values))
+	if len(slice) == 0 {
+		slice = make([]T, 0, len(values))
+		for _, v := range values {
+			if _, ok := uniqueMap[v]; !ok {
+				uniqueMap[v] = struct{}{}
+				slice = append(slice, v)
 			}
 		}
-		if !exists {
+		return slice
+	}
+	for _, t := range slice {
+		uniqueMap[t] = struct{}{}
+	}
+	for _, v := range values {
+		if _, ok := uniqueMap[v]; !ok {
 			slice = append(slice, v)
 		}
 	}
@@ -75,20 +82,18 @@ func Unique[T comparable](left []T, right []T) []T {
 
 // UniqueLeft create unique slice from left and right slices
 func UniqueLeft[T comparable](left []T, right []T) []T {
-	var leftUnique = make([]T, 0)
-	for _, leftValue := range left {
-		var found bool
-		for _, rightValue := range right {
-			if leftValue == rightValue {
-				found = true
-				break
-			}
-		}
-		if !found {
-			leftUnique = append(leftUnique, leftValue)
+	var rightUnique = make(map[T]struct{}, len(right))
+	var result = make([]T, 0, len(left))
+	for _, r := range right {
+		rightUnique[r] = struct{}{}
+	}
+	for _, l := range left {
+		if _, ok := rightUnique[l]; !ok {
+			rightUnique[l] = struct{}{}
+			result = append(result, l)
 		}
 	}
-	return AppendUnique[T]([]T{}, leftUnique...)
+	return result
 }
 
 // Filter argument source via callback

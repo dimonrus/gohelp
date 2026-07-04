@@ -230,6 +230,22 @@ func TestUniqueLeft(t *testing.T) {
 	})
 }
 
+func BenchmarkUniqueLeft(b *testing.B) {
+	var l = 10_000
+	var left = make([]int, l)
+	var right = make([]int, l)
+	for k := 0; k < l; k++ {
+		left[k] = GetRndNumber(l/10, (l/10)*2)
+		right[k] = GetRndNumber(l/10, (l/10)*2)
+	}
+	b.Run("big", func(b *testing.B) {
+		for i := 0; i < b.N; i++ {
+			UniqueLeft[int](left, right)
+		}
+		b.ReportAllocs()
+	})
+}
+
 func TestUnique(t *testing.T) {
 	t.Run("int", func(t *testing.T) {
 		data := []int{10, 10, 30, 30}
@@ -245,11 +261,22 @@ func TestUnique(t *testing.T) {
 	})
 }
 
+// goos: darwin
+// goarch: arm64
+// pkg: github.com/dimonrus/gohelp
+// cpu: Apple M5
+// BenchmarkUnique
+// BenchmarkUnique-10    	  126699	      8524 ns/op	   81729 B/op	      12 allocs/op
 func BenchmarkUnique(b *testing.B) {
-	data := []int{10, 10, 30, 30}
-	dataTarget := []int{30, 30, 50}
+	var l = 100_000
+	var left = make([]int, l)
+	var right = make([]int, l)
+	for k := 0; k < l; k++ {
+		left[k] = GetRndNumber(l/10, (l/10)*2)
+		right[k] = GetRndNumber(l/10, (l/10)*2)
+	}
 	for i := 0; i < b.N; i++ {
-		Unique[int](dataTarget, data)
+		Unique[int](left, right)
 	}
 	b.ReportAllocs()
 }
