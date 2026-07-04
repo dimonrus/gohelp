@@ -69,6 +69,7 @@ func AppendUnique[T comparable](slice []T, values ...T) []T {
 	}
 	for _, v := range values {
 		if _, ok := uniqueMap[v]; !ok {
+			uniqueMap[v] = struct{}{}
 			slice = append(slice, v)
 		}
 	}
