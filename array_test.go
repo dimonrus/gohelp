@@ -2,8 +2,21 @@ package gohelp
 
 import (
 	"fmt"
+	"math"
+	"math/rand"
+	"reflect"
 	"testing"
 )
+
+func getRandomSlices(l int, slice ...[]int) [][]int {
+	for i := range slice {
+		slice[i] = make([]int, l)
+		for j := 0; j < l; j++ {
+			slice[i][j] = GetRndNumber(l/10, (l/10)*2)
+		}
+	}
+	return slice
+}
 
 func TestIndex(t *testing.T) {
 	t.Run("index_1", func(t *testing.T) {
@@ -231,7 +244,7 @@ func TestUniqueLeft(t *testing.T) {
 }
 
 func BenchmarkUniqueLeft(b *testing.B) {
-	var l = 10_000
+	var l = 1_000_000
 	var left = make([]int, l)
 	var right = make([]int, l)
 	for k := 0; k < l; k++ {
@@ -505,16 +518,336 @@ func TestUniqueCompare(t *testing.T) {
 }
 
 // goos: darwin
-// goarch: amd64
+// goarch: arm64
 // pkg: github.com/dimonrus/gohelp
-// cpu: Intel(R) Core(TM) i5-8279U CPU @ 2.40GHz
+// cpu: Apple M5
 // BenchmarkUniqueCompare
-// BenchmarkUniqueCompare-8   	 7682722	       166.6 ns/op	     192 B/op	       1 allocs/op
+// BenchmarkUniqueCompare-10    	   15379	     74760 ns/op	   24582 B/op	       1 allocs/op
 func BenchmarkUniqueCompare(b *testing.B) {
-	a1 := []int{10, 2, 3, 4, 7, 8, 9, 2, 3}
-	b1 := []int{1, 3, 44, 11, 9, 11}
+	var l = 1_000
+	var left = make([]int, l)
+	var right = make([]int, l)
+	for k := 0; k < l; k++ {
+		left[k] = GetRndNumber(l/10, (l/10)*2)
+		right[k] = GetRndNumber(l/10, (l/10)*2)
+	}
 	for i := 0; i < b.N; i++ {
-		UniqueCompare(a1, b1)
+		UniqueCompare(left, right)
 	}
 	b.ReportAllocs()
+}
+
+func TestAppendUniqueNew(t *testing.T) {
+	tests := []struct {
+		name   string
+		slice  []int
+		values []int
+		want   []int
+	}{
+		{"nil, no values", nil, nil, nil},
+		{"empty slice, no values", []int{}, nil, []int{}},
+		{"no values", []int{1, 2}, nil, []int{1, 2}},
+		{"nil + one value", nil, []int{1}, []int{1}},
+		{"one exists", []int{1, 2}, []int{2}, []int{1, 2}},
+		{"one new", []int{1, 2}, []int{3}, []int{1, 2, 3}},
+		{"all new", []int{1}, []int{2, 3, 4}, []int{1, 2, 3, 4}},
+		{"all exists", []int{1, 2, 3}, []int{3, 2, 1}, []int{1, 2, 3}},
+		{"combine", []int{1, 2, 3}, []int{3, 4, 2, 5}, []int{1, 2, 3, 4, 5}},
+		{"duplicate in values", []int{1}, []int{2, 2, 3, 2, 3}, []int{1, 2, 3}},
+		{"nil with duplicate", nil, []int{1, 1, 1}, []int{1}},
+		{"duplicate saved", []int{1, 1}, []int{1, 2}, []int{1, 1, 2}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := AppendUnique(tt.slice, tt.values...)
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("got %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAppendUniqueStrings(t *testing.T) {
+	got := AppendUnique([]string{"a", "b"}, "b", "c", "a", "d", "c")
+	want := []string{"a", "b", "c", "d"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+func TestAppendUniqueStructs(t *testing.T) {
+	type point struct{ X, Y int }
+	got := AppendUnique([]point{{1, 2}}, point{1, 2}, point{3, 4}, point{3, 4})
+	want := []point{{1, 2}, {3, 4}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+func TestAppendUniqueNaN(t *testing.T) {
+	nan := math.NaN()
+	for _, n := range []int{2, mapThreshold + 10} {
+		vals := make([]float64, n)
+		for i := range vals {
+			vals[i] = nan
+		}
+		got := AppendUnique([]float64{1}, vals...)
+		if len(got) != 1+n {
+			t.Fatalf("n=%d: len=%d, want %d", n, len(got), 1+n)
+		}
+	}
+}
+
+func TestAppendUniqueUsesCapacity(t *testing.T) {
+	buf := make([]int, 2, 10)
+	buf[0], buf[1] = 1, 2
+	got := AppendUnique(buf, 2, 3, 4)
+	if !reflect.DeepEqual(got, []int{1, 2, 3, 4}) {
+		t.Fatalf("got %v", got)
+	}
+	if &got[0] != &buf[0] {
+		t.Fatal("backing array expected")
+	}
+}
+
+func TestAppendUniqueDoesNotMutateValues(t *testing.T) {
+	values := []int{3, 3, 4, 1}
+	cp := append([]int(nil), values...)
+	AppendUnique([]int{1}, values...)
+	if !reflect.DeepEqual(values, cp) {
+		t.Fatalf("values changes: %v", values)
+	}
+}
+
+func TestImplementationsMatchReference(t *testing.T) {
+	rng := rand.New(rand.NewSource(42))
+	for iter := 0; iter < 2000; iter++ {
+		n, m := rng.Intn(50), rng.Intn(200)
+		domain := 1 + rng.Intn(100)
+		slice := make([]int, n)
+		for i := range slice {
+			slice[i] = rng.Intn(domain)
+		}
+		values := make([]int, m)
+		for i := range values {
+			values[i] = rng.Intn(domain)
+		}
+		want := reference(slice, values)
+
+		cp := func() []int { return append([]int(nil), slice...) }
+		for name, got := range map[string][]int{
+			"public": AppendUnique(cp(), values...),
+			"linear": appendUniqueLinear(cp(), values),
+			"map":    appendUniqueMap(cp(), values),
+		} {
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("iter %d, %s:\n got  %v\n want %v", iter, name, got, want)
+			}
+		}
+	}
+}
+
+func TestAppendUniqueAllocs(t *testing.T) {
+	existing := []int{1, 2, 3, 4, 5}
+
+	check := func(name string, max float64, f func()) {
+		t.Helper()
+		if got := testing.AllocsPerRun(100, f); got > max {
+			t.Errorf("%s: %v allocs, want <= %v", name, got, max)
+		}
+	}
+
+	check("nothing to add", 0, func() { AppendUnique(existing, 1, 2, 3) })
+	check("one value, duplicate", 0, func() { AppendUnique(existing, 3) })
+	roomy := make([]int, 5, 20)
+	copy(roomy, existing)
+	check("capacity allows", 0, func() {
+		AppendUnique(roomy, 6, 7, 8, 6)
+	})
+	tight := make([]int, 0, 1)
+	check("one time grow", 1, func() {
+		AppendUnique(tight, 1, 2, 3, 4, 5, 6, 7, 8)
+	})
+}
+
+// reference — check method.
+func reference[T comparable](slice []T, values []T) []T {
+	out := append([]T(nil), slice...)
+	for _, v := range values {
+		found := false
+		for _, o := range out {
+			if o == v {
+				found = true
+				break
+			}
+		}
+		if !found {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func FuzzAppendUnique(f *testing.F) {
+	f.Add([]byte{1, 2, 3}, []byte{3, 4, 4, 5})
+	f.Fuzz(func(t *testing.T, a, b []byte) {
+		got := AppendUnique(append([]byte(nil), a...), b...)
+		want := reference(a, b)
+		if len(got) != len(want) {
+			t.Fatalf("len %d != %d", len(got), len(want))
+		}
+		for i := range got {
+			if got[i] != want[i] {
+				t.Fatalf("got %v, want %v", got, want)
+			}
+		}
+	})
+}
+
+// naiveMap — classic: map on slice + append for each element.
+func naiveMap[T comparable](slice []T, values ...T) []T {
+	exists := make(map[T]struct{}, len(slice))
+	for _, s := range slice {
+		exists[s] = struct{}{}
+	}
+	for _, v := range values {
+		if _, ok := exists[v]; !ok {
+			exists[v] = struct{}{}
+			slice = append(slice, v)
+		}
+	}
+	return slice
+}
+
+// naiveLinear — linear search + append on each element.
+func naiveLinear[T comparable](slice []T, values ...T) []T {
+	for _, v := range values {
+		found := false
+		for _, s := range slice {
+			if s == v {
+				found = true
+				break
+			}
+		}
+		if !found {
+			slice = append(slice, v)
+		}
+	}
+	return slice
+}
+
+// genInts return n unique numbers, from start.
+func genInts(n, start int) []int {
+	s := make([]int, n)
+	for i := range s {
+		s[i] = start + i
+	}
+	return s
+}
+
+// genValues gen m values; dupRatio — publicate rating
+func genValues(n, m int, dupRatio float64) []int {
+	rng := rand.New(rand.NewSource(1))
+	v := make([]int, m)
+	next := n
+	for i := range v {
+		if n > 0 && rng.Float64() < dupRatio {
+			v[i] = rng.Intn(n)
+		} else {
+			v[i] = next
+			next++
+		}
+	}
+	return v
+}
+
+type impl struct {
+	name string
+	fn   func([]int, ...int) []int
+}
+
+var impls = []impl{
+	{"AppendUnique", AppendUnique[int]},
+	{"naiveMap", naiveMap[int]},
+	{"naiveLinear", naiveLinear[int]},
+}
+
+func BenchmarkAppendUnique(b *testing.B) {
+	cases := []struct {
+		n, m int
+		dup  float64
+	}{
+		{0, 1, 0},
+		{10, 1, 0.5},
+		{10, 5, 0.5},
+		{100, 10, 0.5},
+		{100, 10, 1.0},
+		{100, 50, 0.5},
+		{1000, 10, 0.5},
+		{1000, 100, 0.5},
+		{1000, 1000, 0.5},
+		{100_000, 5, 0.5},
+		{100_000, 1000, 0.5},
+	}
+	for _, c := range cases {
+		base := genInts(c.n, 0)
+		values := genValues(c.n, c.m, c.dup)
+		for _, im := range impls {
+			name := fmt.Sprintf("n=%d/m=%d/dup=%.0f%%/%s", c.n, c.m, c.dup*100, im.name)
+			b.Run(name, func(b *testing.B) {
+				b.ReportAllocs()
+				src := base[:len(base):len(base)]
+				for i := 0; i < b.N; i++ {
+					_ = im.fn(src, values...)
+				}
+			})
+		}
+	}
+}
+
+// Подбор mapThreshold: compare internal way on grow m.
+func BenchmarkThreshold(b *testing.B) {
+	for _, n := range []int{100, 10_000} {
+		base := genInts(n, 0)
+		for _, m := range []int{8, 16, 32, 64, 128, 256} {
+			values := genValues(n, m, 0.5)
+			b.Run(fmt.Sprintf("n=%d/m=%d/linear", n, m), func(b *testing.B) {
+				b.ReportAllocs()
+				src := base[:n:n]
+				for i := 0; i < b.N; i++ {
+					_ = appendUniqueLinear(src, values)
+				}
+			})
+			b.Run(fmt.Sprintf("n=%d/m=%d/map", n, m), func(b *testing.B) {
+				b.ReportAllocs()
+				src := base[:n:n]
+				for i := 0; i < b.N; i++ {
+					_ = appendUniqueMap(src, values)
+				}
+			})
+		}
+	}
+}
+
+func BenchmarkAppendUniqueStrings(b *testing.B) {
+	base := make([]string, 100)
+	for i := range base {
+		base[i] = fmt.Sprintf("item-%d", i)
+	}
+	values := make([]string, 10)
+	for i := range values {
+		values[i] = fmt.Sprintf("item-%d", i*20)
+	}
+	b.Run("AppendUnique", func(b *testing.B) {
+		b.ReportAllocs()
+		for i := 0; i < b.N; i++ {
+			_ = AppendUnique(base[:100:100], values...)
+		}
+	})
+	b.Run("naiveMap", func(b *testing.B) {
+		b.ReportAllocs()
+		for i := 0; i < b.N; i++ {
+			_ = naiveMap(base[:100:100], values...)
+		}
+	})
 }
